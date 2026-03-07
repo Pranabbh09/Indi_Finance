@@ -13,10 +13,20 @@ async def price_event_generator(request: Request, symbols: list[str]):
     price_manager.add_symbols(symbols)
 
     try:
-        # Send cached prices immediately
+        # Send cached prices immediately for known symbols
+        uncached = []
         for sym in symbols:
             if sym in price_manager.prices:
                 yield f"event: price_update\ndata: {json.dumps(price_manager.prices[sym])}\n\n"
+            else:
+                uncached.append(sym)
+
+        # Fetch uncached symbols right now so new additions show a price immediately
+        if uncached:
+            await price_manager.fetch_now(uncached)
+            for sym in uncached:
+                if sym in price_manager.prices:
+                    yield f"event: price_update\ndata: {json.dumps(price_manager.prices[sym])}\n\n"
 
         yield f"event: market_status\ndata: {json.dumps(price_manager.get_market_status())}\n\n"
 

@@ -86,24 +86,30 @@ class PriceManager:
             if q in subscribers:
                 subscribers.remove(q)
 
+    async def _fetch_symbol(self, symbol: str):
+        """Fetch a single symbol's price and broadcast it."""
+        try:
+            data = await asyncio.get_event_loop().run_in_executor(
+                None, get_quote_fast, symbol
+            )
+            self.prices[symbol] = data
+            await self._broadcast("price_update", data, self.subscribers)
+        except Exception as e:
+            print(f"Error fetching {symbol}: {e}")
+
+    async def fetch_now(self, symbols: list):
+        """Immediately fetch prices for the given symbols (used for new additions)."""
+        await asyncio.gather(*[self._fetch_symbol(s) for s in symbols])
+
     async def _fetch_prices_loop(self):
         while self._running:
             try:
                 symbols = list(self.watched_symbols)
-                for symbol in symbols:
-                    if not self._running:
-                        break
-                    try:
-                        data = await asyncio.get_event_loop().run_in_executor(
-                            None, get_quote_fast, symbol
-                        )
-                        self.prices[symbol] = data
-                        await self._broadcast("price_update", data, self.subscribers)
-                    except Exception as e:
-                        print(f"Error fetching {symbol}: {e}")
-                    await asyncio.sleep(0.5)
+                if symbols:
+                    # Fetch all symbols in parallel instead of sequentially
+                    await asyncio.gather(*[self._fetch_symbol(s) for s in symbols])
 
-                # Send heartbeat and market status
+
                 await self._broadcast(
                     "market_status", self.get_market_status(), self.subscribers
                 )
